@@ -1,0 +1,96 @@
+#!/bin/bash
+
+# git-new-branch: Create and switch to a new branch
+# Usage: git-new-branch <branch_name> [source_branch]
+# If no source branch specified, creates from current branch
+
+set -e  # Exit on any error
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+# Function to print colored output
+print_status() {
+    echo -e "${GREEN}[INFO]${NC} $1"
+}
+
+print_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $1"
+}
+
+print_error() {
+    echo -e "${RED}[ERROR]${NC} $1"
+}
+
+# Check if we're in a git repository
+if ! git rev-parse --git-dir > /dev/null 2>&1; then
+    print_error "Not in a git repository"
+    exit 1
+fi
+
+# Check if branch name is provided
+if [ -z "$1" ]; then
+    print_error "Branch name is required"
+    echo "Usage: git-new-branch <branch_name> [source_branch]"
+    exit 1
+fi
+
+NEW_BRANCH="$1"
+SOURCE_BRANCH="$2"
+
+# Get current branch if no source specified
+if [ -z "$SOURCE_BRANCH" ]; then
+    SOURCE_BRANCH=$(git branch --show-current)
+    if [ -z "$SOURCE_BRANCH" ]; then
+        print_error "Could not determine current branch name"
+        exit 1
+    fi
+fi
+
+# Check if source branch exists
+if ! git show-ref --verify --quiet "refs/heads/$SOURCE_BRANCH"; then
+    print_error "Source branch '$SOURCE_BRANCH' does not exist"
+    exit 1
+fi
+
+# Check if new branch already exists
+if git show-ref --verify --quiet "refs/heads/$NEW_BRANCH"; then
+    print_error "Branch '$NEW_BRANCH' already exists"
+    echo "Use 'git checkout $NEW_BRANCH' to switch to existing branch"
+    exit 1
+fi
+
+# Check for uncommitted changes
+if ! git diff-index --quiet HEAD --; then
+    print_warning "You have uncommitted changes"
+    echo -n "Continue? Changes will be carried to the new branch (y/N): "
+    read -r response
+    if [[ ! "$response" =~ ^[Yy]$ ]]; then
+        print_status "Aborted"
+        exit 0
+    fi
+fi
+
+# Fetch latest changes if source branch has a remote
+print_status "Fetching latest changes..."
+git fetch --all > /dev/null 2>&1 || true
+
+# Create and switch to new branch
+print_status "Creating branch '$NEW_BRANCH' from '$SOURCE_BRANCH'..."
+if git checkout -b "$NEW_BRANCH" "$SOURCE_BRANCH"; then
+    print_status "Successfully created and switched to branch '$NEW_BRANCH'"
+else
+    print_error "Failed to create branch '$NEW_BRANCH'"
+    exit 1
+fi
+
+# Show current status
+print_status "Current branch: $(git branch --show-current)"
+if ! git diff-index --quiet HEAD --; then
+    print_status "You have uncommitted changes in the new branch"
+fi
+
+print_status "New branch creation complete!"
