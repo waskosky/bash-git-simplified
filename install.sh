@@ -2,7 +2,7 @@
 
 # install.sh: Install bash-git-simplified scripts
 # Usage: ./install.sh [install_method]
-# Methods: symlink (default), copy, path
+# Methods: auto (default), symlink, copy, path
 
 set -e
 
@@ -34,8 +34,49 @@ if [ ! -d "$SCRIPTS_DIR" ]; then
     exit 1
 fi
 
+# Detect previously-used installation method
+detect_method() {
+    # Detect symlinked install: any /usr/local/bin/git-* symlink pointing to our scripts dir
+    if command -v find >/dev/null 2>&1; then
+        while IFS= read -r -d '' link; do
+            if [ -L "$link" ]; then
+                target=$(readlink -f "$link" 2>/dev/null || true)
+                case "$target" in
+                    "$SCRIPTS_DIR"/*)
+                        echo "symlink"; return 0 ;;
+                esac
+            fi
+        done < <(find /usr/local/bin -maxdepth 1 -type l -name 'git-*' -print0 2>/dev/null)
+    fi
+
+    # Detect PATH-based install: scripts dir present in PATH or in shell config
+    if echo ":$PATH:" | grep -q ":$SCRIPTS_DIR:"; then
+        echo "path"; return 0
+    fi
+    for cf in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
+        if [ -f "$cf" ] && grep -q "$SCRIPTS_DIR" "$cf" 2>/dev/null; then
+            echo "path"; return 0
+        fi
+    done
+
+    # Unknown
+    echo ""
+}
+
 # Installation method
-METHOD=${1:-symlink}
+REQUESTED_METHOD=${1:-auto}
+if [ "$REQUESTED_METHOD" = "auto" ]; then
+    DETECTED_METHOD=$(detect_method)
+    if [ -n "$DETECTED_METHOD" ]; then
+        METHOD="$DETECTED_METHOD"
+        print_status "Detected existing installation method: $METHOD"
+    else
+        METHOD="symlink"
+        print_status "No existing installation detected; defaulting to: $METHOD"
+    fi
+else
+    METHOD="$REQUESTED_METHOD"
+fi
 
 print_status "Installing bash-git-simplified scripts using method: $METHOD"
 
@@ -49,7 +90,23 @@ case "$METHOD" in
             exit 1
         fi
         
-        # Create symlinks
+        # Prune stale symlinks that pointed to this repo's scripts
+        print_status "Pruning stale symlinks in /usr/local/bin..."
+        if command -v find >/dev/null 2>&1; then
+            while IFS= read -r -d '' link; do
+                target=$(readlink -f "$link" 2>/dev/null || true)
+                case "$target" in
+                    "$SCRIPTS_DIR"/*)
+                        if [ ! -e "$target" ]; then
+                            print_status "Removing stale symlink $(basename "$link")"
+                            sudo rm -f "$link"
+                        fi
+                        ;;
+                esac
+            done < <(find /usr/local/bin -maxdepth 1 -type l -name 'git-*' -print0 2>/dev/null)
+        fi
+
+        # Create/refresh symlinks
         for script in "$SCRIPTS_DIR"/git-*; do
             script_name=$(basename "$script")
             print_status "Creating symlink for $script_name"
@@ -68,12 +125,11 @@ case "$METHOD" in
             exit 1
         fi
         
-        # Copy scripts
+        # Copy/refresh scripts
         for script in "$SCRIPTS_DIR"/git-*; do
             script_name=$(basename "$script")
             print_status "Copying $script_name"
-            sudo cp "$script" "/usr/local/bin/$script_name"
-            sudo chmod +x "/usr/local/bin/$script_name"
+            sudo install -m 0755 "$script" "/usr/local/bin/$script_name"
         done
         
         print_status "Scripts copied successfully!"
@@ -108,7 +164,7 @@ case "$METHOD" in
         
     *)
         print_error "Unknown installation method: $METHOD"
-        echo "Available methods: symlink, copy, path"
+        echo "Available methods: auto, symlink, copy, path"
         exit 1
         ;;
 esac

@@ -14,7 +14,11 @@ A collection of shell scripts for Ubuntu that simplify common git operations. Ea
 
 2. Run the installation script:
    ```bash
-   # Create symlinks in /usr/local/bin (recommended)
+   # Auto-detect/update (recommended). Re-run anytime to update.
+   ./install.sh
+   
+   # Or explicitly choose a method:
+   # Create symlinks in /usr/local/bin
    ./install.sh symlink
    
    # Copy scripts to /usr/local/bin
@@ -43,6 +47,10 @@ sudo cp scripts/git-* /usr/local/bin/
 # Option 3: Create symlinks
 sudo ln -s /path/to/bash-git-simplified/scripts/git-* /usr/local/bin/
 ```
+
+### Updating
+
+Just re-run `./install.sh` with no arguments. It auto-detects your previous method and updates accordingly. For the `symlink` method, it also prunes stale symlinks that pointed to this repo.
 
 ### Uninstallation
 
@@ -99,6 +107,22 @@ Reset to a completely clean state, removing all uncommitted changes and untracke
 ```bash
 git-clean-start          # Clean reset current branch
 git-clean-start main     # Clean reset to main branch
+```
+
+### git-reset-wipe
+Hard reset the working tree to the last commit and remove untracked files.
+
+**Usage:** `git-reset-wipe [--yes]`
+
+- Discards all uncommitted changes (`git reset --hard HEAD`)
+- Removes untracked files and directories (`git clean -fd`)
+- Keeps ignored files (use `git-clean-start` to remove ignored files too)
+- Prompts for confirmation unless `--yes` is provided
+
+**Example:**
+```bash
+git-reset-wipe          # Prompt, then wipe to HEAD
+git-reset-wipe --yes    # Skip prompt
 ```
 
 ### git-safe-push

@@ -35,6 +35,7 @@ SCRIPTS=(
     "git-safe-push"
     "git-sync-upstream"
     "git-undo-commit"
+    "git-reset-wipe"
 )
 
 # Remove from /usr/local/bin if they exist

@@ -1,0 +1,93 @@
+#!/bin/bash
+
+# git-reset-wipe: Hard reset to HEAD and remove untracked files
+# Usage: git-reset-wipe [--yes|-y]
+# Discards ALL uncommitted changes and untracked files (keeps ignored files)
+
+set -e  # Exit on any error
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+print_status() {
+    echo -e "${GREEN}[INFO]${NC} $1"
+}
+
+print_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $1"
+}
+
+print_error() {
+    echo -e "${RED}[ERROR]${NC} $1"
+}
+
+usage() {
+    cat <<EOF
+git-reset-wipe: Hard reset to HEAD and remove untracked files
+
+Usage: git-reset-wipe [--yes|-y]
+
+Actions:
+  - git reset --hard HEAD
+  - git clean -fd        (keeps ignored files)
+
+Options:
+  -y, --yes    Skip confirmation prompt
+  -h, --help   Show this help message
+EOF
+}
+
+# Parse args
+FORCE=false
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -y|--yes)
+            FORCE=true
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            print_error "Unknown argument: $1"
+            echo "Use --help to see usage."
+            exit 1
+            ;;
+    esac
+done
+
+# Ensure we're in a git repository
+if ! git rev-parse --git-dir > /dev/null 2>&1; then
+    print_error "Not in a git repository"
+    exit 1
+fi
+
+# Context info
+BRANCH=$(git branch --show-current 2>/dev/null || true)
+HEAD_SHORT=$(git rev-parse --short HEAD 2>/dev/null || true)
+
+print_warning "This will discard ALL uncommitted changes!"
+print_warning "It also removes untracked files and directories."
+print_status   "Target state: HEAD (${HEAD_SHORT})${BRANCH:+ on '$BRANCH'}"
+
+if [ "$FORCE" != true ]; then
+    echo -n "Continue? (y/N): "
+    read -r response
+    if [[ ! "$response" =~ ^[Yy]$ ]]; then
+        print_status "Aborted"
+        exit 0
+    fi
+fi
+
+print_status "Resetting working tree to HEAD..."
+git reset --hard HEAD
+
+print_status "Removing untracked files and directories (keeps ignored)..."
+git clean -fd
+
+print_status "Wipe complete. Current commit: $(git rev-parse --short HEAD)${BRANCH:+ on '$BRANCH'}"
+
