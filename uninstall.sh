@@ -39,21 +39,45 @@ SCRIPTS=(
 )
 
 # Remove from /usr/local/bin if they exist
-print_status "Checking /usr/local/bin for scripts..."
-REMOVED_COUNT=0
+SYSTEM_BIN="/usr/local/bin"
+USER_BIN="$HOME/.local/bin"
 
-for script in "${SCRIPTS[@]}"; do
-    if [ -f "/usr/local/bin/$script" ] || [ -L "/usr/local/bin/$script" ]; then
-        print_status "Removing /usr/local/bin/$script"
-        sudo rm -f "/usr/local/bin/$script"
-        ((REMOVED_COUNT++))
+remove_from_dir() {
+    local dir="$1"
+    local count=0
+    if [ ! -d "$dir" ]; then
+        echo "$count"
+        return
     fi
-done
+    for script in "${SCRIPTS[@]}"; do
+        if [ -f "$dir/$script" ] || [ -L "$dir/$script" ]; then
+            print_status "Removing $dir/$script"
+            if [ -w "$dir" ]; then
+                rm -f "$dir/$script"
+            else
+                sudo rm -f "$dir/$script"
+            fi
+            ((count++))
+        fi
+    done
+    echo "$count"
+}
 
-if [ $REMOVED_COUNT -gt 0 ]; then
-    print_status "Removed $REMOVED_COUNT scripts from /usr/local/bin"
+print_status "Checking for scripts in system and user bins..."
+
+REMOVED_SYS=$(remove_from_dir "$SYSTEM_BIN")
+REMOVED_USER=$(remove_from_dir "$USER_BIN")
+
+if [ "$REMOVED_SYS" -gt 0 ]; then
+    print_status "Removed $REMOVED_SYS scripts from $SYSTEM_BIN"
 else
-    print_status "No scripts found in /usr/local/bin"
+    print_status "No scripts found in $SYSTEM_BIN"
+fi
+
+if [ "$REMOVED_USER" -gt 0 ]; then
+    print_status "Removed $REMOVED_USER scripts from $USER_BIN"
+else
+    print_status "No scripts found in $USER_BIN"
 fi
 
 # Check shell config files for PATH modifications

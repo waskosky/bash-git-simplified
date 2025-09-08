@@ -18,7 +18,7 @@ A collection of shell scripts for Ubuntu that simplify common git operations. Ea
    ./install.sh
    
    # Or explicitly choose a method:
-   # Create symlinks in /usr/local/bin
+   # Create symlinks in system bin (e.g., /usr/local/bin)
    ./install.sh symlink
    
    # Copy scripts to /usr/local/bin
@@ -51,6 +51,13 @@ sudo ln -s /path/to/bash-git-simplified/scripts/git-* /usr/local/bin/
 ### Updating
 
 Just re-run `./install.sh` with no arguments. It auto-detects your previous method and updates accordingly. For the `symlink` method, it also prunes stale symlinks that pointed to this repo.
+
+### Cross‑Linux Support
+
+- The installer works on any modern Linux distro with Bash and Git.
+- In `auto` mode, it prefers system-wide symlinks if the system bin is writable (with or without `sudo`).
+- If the system bin is unavailable or not writable, it installs to `~/.local/bin` and adds it to your `PATH`.
+- No distro-specific tools are required.
 
 ### Uninstallation
 
@@ -218,7 +225,7 @@ git-sync-upstream upstream master    # Sync with upstream/master
 
 ## Requirements
 
-- Ubuntu or compatible Linux distribution
+- Linux (any recent distro)
 - Git installed and configured
 - Bash shell
 
