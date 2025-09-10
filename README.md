@@ -1,6 +1,6 @@
 # Bash Git Simplified
 
-A collection of linux shell scripts that simplify common git operations. Each script performs a commonly needed git function that typically requires multiple commands or complex options. Almost entirely coded by OpenAI's gpt-5-high, and scripts may take unsafe actions, use with great caution.
+A collection of linux shell scripts that simplify common git operations. Each script performs a commonly needed git function that typically requires multiple commands or complex options. Almost entirely coded by Github Copilot Agentd and OpenAI's gpt-5-high, and scripts may take unsafe actions, use with great caution.
 
 ## Installation
 
