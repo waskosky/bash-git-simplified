@@ -31,6 +31,74 @@ if ! git rev-parse --git-dir > /dev/null 2>&1; then
     exit 1
 fi
 
+# Check if git identity is configured
+GIT_USER_NAME=$(git config user.name 2>/dev/null || true)
+GIT_USER_EMAIL=$(git config user.email 2>/dev/null || true)
+
+if [ -z "$GIT_USER_NAME" ] || [ -z "$GIT_USER_EMAIL" ]; then
+    print_warning "Git identity not configured"
+
+    # Try to get identity from gh CLI
+    if command -v gh &>/dev/null && gh auth status &>/dev/null; then
+        print_status "Fetching identity from GitHub CLI..."
+        GH_USER_DATA=$(gh api user --jq '.id, .login, .name, .email' 2>/dev/null || true)
+        if [ -n "$GH_USER_DATA" ]; then
+            GH_ID=$(echo "$GH_USER_DATA" | sed -n '1p')
+            GH_LOGIN=$(echo "$GH_USER_DATA" | sed -n '2p')
+            GH_NAME=$(echo "$GH_USER_DATA" | sed -n '3p')
+            GH_EMAIL=$(echo "$GH_USER_DATA" | sed -n '4p')
+
+            # Use GitHub name if git name not set
+            if [ -z "$GIT_USER_NAME" ] && [ -n "$GH_NAME" ]; then
+                GIT_USER_NAME="$GH_NAME"
+            elif [ -z "$GIT_USER_NAME" ] && [ -n "$GH_LOGIN" ]; then
+                GIT_USER_NAME="$GH_LOGIN"
+            fi
+
+            # Use GitHub email or construct noreply email
+            if [ -z "$GIT_USER_EMAIL" ]; then
+                if [ -n "$GH_EMAIL" ]; then
+                    GIT_USER_EMAIL="$GH_EMAIL"
+                elif [ -n "$GH_ID" ] && [ -n "$GH_LOGIN" ]; then
+                    GIT_USER_EMAIL="${GH_ID}+${GH_LOGIN}@users.noreply.github.com"
+                fi
+            fi
+        fi
+    fi
+
+    # Fall back to prompting if still missing
+    if [ -z "$GIT_USER_NAME" ]; then
+        echo -n "Enter your name for git commits: "
+        read -r GIT_USER_NAME
+        if [ -z "$GIT_USER_NAME" ]; then
+            print_error "Name cannot be empty"
+            exit 1
+        fi
+    fi
+
+    if [ -z "$GIT_USER_EMAIL" ]; then
+        echo -n "Enter your email for git commits: "
+        read -r GIT_USER_EMAIL
+        if [ -z "$GIT_USER_EMAIL" ]; then
+            print_error "Email cannot be empty"
+            exit 1
+        fi
+    fi
+
+    print_status "Using: $GIT_USER_NAME <$GIT_USER_EMAIL>"
+    echo -n "Set identity globally? (Y/n): "
+    read -r global_response
+    if [[ "$global_response" =~ ^[Nn]$ ]]; then
+        git config user.name "$GIT_USER_NAME"
+        git config user.email "$GIT_USER_EMAIL"
+        print_status "Git identity set for this repository only"
+    else
+        git config --global user.name "$GIT_USER_NAME"
+        git config --global user.email "$GIT_USER_EMAIL"
+        print_status "Git identity set globally"
+    fi
+fi
+
 # Get current branch
 BRANCH=$(git branch --show-current)
 
