@@ -28,7 +28,7 @@ print_error() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS_DIR="$SCRIPT_DIR/scripts"
 DEFAULT_SYSTEM_BIN="/usr/local/bin"
-USER_BIN="$HOME/.local/bin"
+USER_BIN="${BASH_GIT_SIMPLIFIED_USER_BIN:-$HOME/.local/bin}"
 
 # Check if scripts directory exists
 if [ ! -d "$SCRIPTS_DIR" ]; then
@@ -79,11 +79,42 @@ can_write_dir() {
     [ -d "$d" ] && [ -w "$d" ]
 }
 
-# Helper to choose sudo if needed
-SUDO=""
-if [ "$(id -u)" != "0" ] && command -v sudo >/dev/null 2>&1; then
-    SUDO="sudo"
-fi
+ensure_dir_writable() {
+    local d="$1"
+    mkdir -p "$d" || {
+        print_error "Could not create destination directory: $d"
+        exit 1
+    }
+    can_write_dir "$d" || {
+        print_error "Destination directory is not writable: $d"
+        print_error "Choose a user-writable destination with BASH_GIT_SIMPLIFIED_USER_BIN or BASH_GIT_SIMPLIFIED_DEST_DIR."
+        exit 1
+    }
+}
+
+ensure_user_bin_on_path() {
+    [ "$DEST_DIR" = "$USER_BIN" ] || return 0
+
+    # Determine shell config file
+    if [ -n "$ZSH_VERSION" ]; then
+        SHELL_CONFIG="$HOME/.zshrc"
+    elif [ -n "$BASH_VERSION" ]; then
+        SHELL_CONFIG="$HOME/.bashrc"
+    else
+        SHELL_CONFIG="$HOME/.profile"
+    fi
+
+    if ! echo ":$PATH:" | grep -q ":$USER_BIN:"; then
+        print_status "Adding $USER_BIN to PATH in $SHELL_CONFIG"
+        mkdir -p "$(dirname "$SHELL_CONFIG")"
+        {
+            echo ""
+            echo "# bash-git-simplified (user install)"
+            echo "export PATH=\"\$PATH:$USER_BIN\""
+        } >> "$SHELL_CONFIG"
+        print_status "Please restart your shell or run: source $SHELL_CONFIG"
+    fi
+}
 
 if [ "$REQUESTED_METHOD" = "auto" ]; then
     DETECTED_METHOD=$(detect_method)
@@ -93,25 +124,26 @@ if [ "$REQUESTED_METHOD" = "auto" ]; then
         if [ "$METHOD" = "symlink" ]; then
             # Try to infer which bin dir was used previously
             if [ -d "$DEFAULT_SYSTEM_BIN" ] && find "$DEFAULT_SYSTEM_BIN" -maxdepth 1 -type l -name 'git-*' -exec sh -c 'readlink -f "$1" 2>/dev/null | grep -q "$2"' _ {} "$SCRIPTS_DIR" \; -print -quit | grep -q .; then
-                DEST_DIR="$DEFAULT_SYSTEM_BIN"
+                if can_write_dir "$DEFAULT_SYSTEM_BIN"; then
+                    DEST_DIR="$DEFAULT_SYSTEM_BIN"
+                else
+                    print_warning "Existing system install detected in $DEFAULT_SYSTEM_BIN, but it is not writable."
+                    print_warning "Installing user-local symlinks instead; remove the system install manually if it shadows $USER_BIN."
+                    DEST_DIR="$USER_BIN"
+                fi
             elif [ -d "$USER_BIN" ] && find "$USER_BIN" -maxdepth 1 -type l -name 'git-*' -exec sh -c 'readlink -f "$1" 2>/dev/null | grep -q "$2"' _ {} "$SCRIPTS_DIR" \; -print -quit | grep -q .; then
                 DEST_DIR="$USER_BIN"
             else
-                DEST_DIR="$DEFAULT_SYSTEM_BIN"
+                DEST_DIR="$USER_BIN"
             fi
         else
             # PATH method doesn't need a dest dir
-            DEST_DIR="$DEFAULT_SYSTEM_BIN"
+            DEST_DIR=""
         fi
     else
-        # Pick best default: system symlinks if writable (with/without sudo), else user copy
-        if [ -d "$DEFAULT_SYSTEM_BIN" ] && ( can_write_dir "$DEFAULT_SYSTEM_BIN" || [ -n "$SUDO" ] ); then
-            METHOD="symlink"
-            DEST_DIR="$DEFAULT_SYSTEM_BIN"
-        else
-            METHOD="copy"
-            DEST_DIR="$USER_BIN"
-        fi
+        # Default to user-local symlinks. This installer never invokes sudo.
+        METHOD="symlink"
+        DEST_DIR="$USER_BIN"
         print_status "No existing installation detected; selecting $METHOD to $DEST_DIR"
     fi
 else
@@ -119,7 +151,7 @@ else
     # Default destination for explicit methods
     case "$METHOD" in
         symlink|copy)
-            DEST_DIR="$DEFAULT_SYSTEM_BIN"
+            DEST_DIR="${BASH_GIT_SIMPLIFIED_DEST_DIR:-$USER_BIN}"
             ;;
         path)
             DEST_DIR=""
@@ -134,14 +166,8 @@ print_status "Installing bash-git-simplified scripts using method: $METHOD${DEST
 case "$METHOD" in
     "symlink")
         # Ensure destination exists
-        if [ -z "$DEST_DIR" ]; then DEST_DIR="$DEFAULT_SYSTEM_BIN"; fi
-        if [ ! -d "$DEST_DIR" ]; then
-            if [ "$DEST_DIR" = "$USER_BIN" ]; then
-                mkdir -p "$DEST_DIR"
-            else
-                if [ -n "$SUDO" ]; then $SUDO mkdir -p "$DEST_DIR"; else print_error "$DEST_DIR does not exist and cannot be created without sudo"; exit 1; fi
-            fi
-        fi
+        if [ -z "$DEST_DIR" ]; then DEST_DIR="$USER_BIN"; fi
+        ensure_dir_writable "$DEST_DIR"
         print_status "Creating symlinks in $DEST_DIR"
         
         # Prune stale symlinks that pointed to this repo's scripts
@@ -153,7 +179,7 @@ case "$METHOD" in
                     "$SCRIPTS_DIR"/*)
                         if [ ! -e "$target" ]; then
                             print_status "Removing stale symlink $(basename "$link")"
-                            if [ -n "$SUDO" ] && [ ! -w "$DEST_DIR" ]; then $SUDO rm -f "$link"; else rm -f "$link"; fi
+                            rm -f "$link"
                         fi
                         ;;
                 esac
@@ -164,51 +190,28 @@ case "$METHOD" in
         for script in "$SCRIPTS_DIR"/git-*; do
             script_name=$(basename "$script")
             print_status "Creating symlink for $script_name"
-            if [ -n "$SUDO" ] && [ ! -w "$DEST_DIR" ]; then $SUDO ln -sf "$script" "$DEST_DIR/$script_name"; else ln -sf "$script" "$DEST_DIR/$script_name"; fi
+            ln -sf "$script" "$DEST_DIR/$script_name"
         done
         
         print_status "Symlinks created successfully!"
+        ensure_user_bin_on_path
         ;;
         
     "copy")
         # Ensure destination exists
-        if [ -z "$DEST_DIR" ]; then DEST_DIR="$DEFAULT_SYSTEM_BIN"; fi
-        if [ ! -d "$DEST_DIR" ]; then
-            if [ "$DEST_DIR" = "$USER_BIN" ]; then
-                mkdir -p "$DEST_DIR"
-            else
-                if [ -n "$SUDO" ]; then $SUDO mkdir -p "$DEST_DIR"; else print_error "$DEST_DIR does not exist and cannot be created without sudo"; exit 1; fi
-            fi
-        fi
+        if [ -z "$DEST_DIR" ]; then DEST_DIR="$USER_BIN"; fi
+        ensure_dir_writable "$DEST_DIR"
         print_status "Copying scripts to $DEST_DIR"
         
         # Copy/refresh scripts
         for script in "$SCRIPTS_DIR"/git-*; do
             script_name=$(basename "$script")
             print_status "Copying $script_name"
-            if [ -n "$SUDO" ] && [ ! -w "$DEST_DIR" ]; then $SUDO install -m 0755 "$script" "$DEST_DIR/$script_name"; else install -m 0755 "$script" "$DEST_DIR/$script_name"; fi
+            install -m 0755 "$script" "$DEST_DIR/$script_name"
         done
         
         print_status "Scripts copied successfully!"
-        
-        # If installing to user bin, ensure it's on PATH
-        if [ "$DEST_DIR" = "$USER_BIN" ]; then
-            # Determine shell config file
-            if [ -n "$ZSH_VERSION" ]; then
-                SHELL_CONFIG="$HOME/.zshrc"
-            elif [ -n "$BASH_VERSION" ]; then
-                SHELL_CONFIG="$HOME/.bashrc"
-            else
-                SHELL_CONFIG="$HOME/.profile"
-            fi
-            if ! echo ":$PATH:" | grep -q ":$USER_BIN:"; then
-                print_status "Adding $USER_BIN to PATH in $SHELL_CONFIG"
-                echo "" >> "$SHELL_CONFIG"
-                echo "# bash-git-simplified (user install)" >> "$SHELL_CONFIG"
-                echo "export PATH=\"\$PATH:$USER_BIN\"" >> "$SHELL_CONFIG"
-                print_status "Please restart your shell or run: source $SHELL_CONFIG"
-            fi
-        fi
+        ensure_user_bin_on_path
         ;;
         
     "path")
@@ -229,9 +232,11 @@ case "$METHOD" in
         if grep -q "$SCRIPTS_DIR" "$SHELL_CONFIG" 2>/dev/null; then
             print_warning "Scripts directory already in PATH configuration"
         else
-            echo "" >> "$SHELL_CONFIG"
-            echo "# bash-git-simplified scripts" >> "$SHELL_CONFIG"
-            echo "$PATH_LINE" >> "$SHELL_CONFIG"
+            {
+                echo ""
+                echo "# bash-git-simplified scripts"
+                echo "$PATH_LINE"
+            } >> "$SHELL_CONFIG"
             print_status "Added to $SHELL_CONFIG"
         fi
         

@@ -18,10 +18,10 @@ A collection of linux shell scripts that simplify common git operations. Each sc
    ./install.sh
    
    # Or explicitly choose a method:
-   # Create symlinks in system bin (e.g., /usr/local/bin)
+   # Create symlinks in ~/.local/bin
    ./install.sh symlink
    
-   # Copy scripts to /usr/local/bin
+   # Copy scripts to ~/.local/bin
    ./install.sh copy
    
    # Add scripts directory to PATH
@@ -42,10 +42,12 @@ Alternatively, you can manually add the scripts to your PATH:
 export PATH="$PATH:/path/to/bash-git-simplified/scripts"
 
 # Option 2: Copy scripts to a directory already in PATH
-sudo cp scripts/git-* /usr/local/bin/
+mkdir -p "$HOME/.local/bin"
+cp scripts/git-* "$HOME/.local/bin/"
 
 # Option 3: Create symlinks
-sudo ln -s /path/to/bash-git-simplified/scripts/git-* /usr/local/bin/
+mkdir -p "$HOME/.local/bin"
+ln -s /path/to/bash-git-simplified/scripts/git-* "$HOME/.local/bin/"
 ```
 
 ### Updating
@@ -55,8 +57,8 @@ Just re-run `./install.sh` with no arguments. It auto-detects your previous meth
 ### Cross‑Linux Support
 
 - The installer works on any modern Linux distro with Bash and Git.
-- In `auto` mode, it prefers system-wide symlinks if the system bin is writable (with or without `sudo`).
-- If the system bin is unavailable or not writable, it installs to `~/.local/bin` and adds it to your `PATH`.
+- In `auto` mode, it installs user-local symlinks in `~/.local/bin` and adds that directory to your `PATH` if needed.
+- The installer never invokes `sudo`. For a system-wide install, run as a user that can write the destination and set `BASH_GIT_SIMPLIFIED_DEST_DIR=/usr/local/bin`.
 - No distro-specific tools are required.
 
 ### Uninstallation
