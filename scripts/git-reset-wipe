@@ -69,10 +69,14 @@ fi
 # Context info
 BRANCH=$(git branch --show-current 2>/dev/null || true)
 HEAD_SHORT=$(git rev-parse --short HEAD 2>/dev/null || true)
+BRANCH_CONTEXT=""
+if [ -n "$BRANCH" ]; then
+    BRANCH_CONTEXT=" on '$BRANCH'"
+fi
 
 print_warning "This will discard ALL uncommitted changes!"
 print_warning "It also removes untracked files and directories."
-print_status   "Target state: HEAD (${HEAD_SHORT})${BRANCH:+ on '$BRANCH'}"
+print_status   "Target state: HEAD (${HEAD_SHORT})$BRANCH_CONTEXT"
 
 if [ "$FORCE" != true ]; then
     echo -n "Continue? (y/N): "
@@ -89,5 +93,4 @@ git reset --hard HEAD
 print_status "Removing untracked files and directories (keeps ignored)..."
 git clean -fd
 
-print_status "Wipe complete. Current commit: $(git rev-parse --short HEAD)${BRANCH:+ on '$BRANCH'}"
-
+print_status "Wipe complete. Current commit: $(git rev-parse --short HEAD)$BRANCH_CONTEXT"

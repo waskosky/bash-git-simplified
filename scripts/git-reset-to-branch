@@ -65,9 +65,13 @@ if [ "$CURRENT_BRANCH" = "$TARGET_BRANCH" ]; then
     print_status "This will reset your current branch to its remote state"
 fi
 
-# Check for uncommitted changes
-if ! git diff-index --quiet HEAD --; then
-    print_warning "You have uncommitted changes that will be lost!"
+# Check for uncommitted and untracked changes
+git update-index -q --refresh || true
+STATUS_OUTPUT=$(git status --porcelain=v1 --untracked-files=normal)
+if [ -n "$STATUS_OUTPUT" ]; then
+    print_warning "You have uncommitted or untracked changes that will be lost!"
+    echo "$STATUS_OUTPUT"
+    print_status "To preserve this work first, run: git-backup-work before-reset-to-branch"
     echo -n "Continue? (y/N): "
     read -r response
     if [[ ! "$response" =~ ^[Yy]$ ]]; then

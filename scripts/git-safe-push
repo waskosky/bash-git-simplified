@@ -107,6 +107,14 @@ if [ -z "$BRANCH" ]; then
     exit 1
 fi
 
+if ! git remote get-url origin > /dev/null 2>&1; then
+    print_error "Remote 'origin' does not exist"
+    print_status "Next actions:"
+    echo "  - Add a remote: git remote add origin <url>"
+    echo "  - Then push: git push -u origin $BRANCH"
+    exit 1
+fi
+
 # Check if there are any changes to commit
 if git diff-index --quiet HEAD -- && [ -z "$(git ls-files --others --exclude-standard)" ]; then
     print_warning "No changes to commit"
@@ -149,7 +157,9 @@ else
 fi
 
 # Check if remote branch exists
+REMOTE_BRANCH_EXISTS=false
 if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null 2>&1; then
+    REMOTE_BRANCH_EXISTS=true
     # Pull latest changes before pushing
     print_status "Pulling latest changes before push..."
     if ! git pull origin "$BRANCH" --rebase; then
@@ -160,7 +170,15 @@ fi
 
 # Push to origin
 print_status "Pushing to origin/$BRANCH..."
-if git push origin "$BRANCH"; then
+if [ "$REMOTE_BRANCH_EXISTS" = true ]; then
+    PUSH_COMMAND=(git push origin "$BRANCH")
+else
+    print_warning "No origin branch exists for '$BRANCH'. Creating it and setting upstream."
+    print_status "Running: git push -u origin $BRANCH"
+    PUSH_COMMAND=(git push -u origin "$BRANCH")
+fi
+
+if "${PUSH_COMMAND[@]}"; then
     print_status "Successfully pushed changes to origin/$BRANCH"
 else
     print_error "Failed to push changes"

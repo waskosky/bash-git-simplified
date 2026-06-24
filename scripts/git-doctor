@@ -1,0 +1,123 @@
+#!/bin/bash
+
+# git-doctor: Explain current repository state and Git settings
+# Usage: git-doctor
+
+set -e
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+print_status() {
+    echo -e "${GREEN}[INFO]${NC} $1"
+}
+
+print_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $1"
+}
+
+print_error() {
+    echo -e "${RED}[ERROR]${NC} $1"
+}
+
+config_value() {
+    local key="$1"
+    local value
+    value=$(git config --get "$key" 2>/dev/null || true)
+
+    if [ -n "$value" ]; then
+        echo "$value"
+    else
+        echo "unset"
+    fi
+}
+
+config_origin() {
+    local key="$1"
+    local origin
+    origin=$(git config --show-origin --get "$key" 2>/dev/null | awk '{ print $1; exit }' || true)
+
+    if [ -n "$origin" ]; then
+        echo " ($origin)"
+    fi
+}
+
+if ! git rev-parse --git-dir > /dev/null 2>&1; then
+    print_error "Not in a git repository"
+    exit 1
+fi
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+BRANCH=$(git branch --show-current 2>/dev/null || true)
+HEAD_SHORT=$(git rev-parse --short HEAD 2>/dev/null || true)
+UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)
+
+print_status "Repository:"
+echo "  Path: $REPO_ROOT"
+if [ -n "$BRANCH" ]; then
+    echo "  Branch: $BRANCH"
+else
+    echo "  Branch: detached at $HEAD_SHORT"
+fi
+echo "  Commit: $HEAD_SHORT"
+if [ -n "$UPSTREAM" ]; then
+    echo "  Upstream: $UPSTREAM"
+    read -r BEHIND AHEAD < <(git rev-list --left-right --count "$UPSTREAM"...HEAD 2>/dev/null || echo "unknown unknown")
+    echo "  Divergence: ahead $AHEAD, behind $BEHIND"
+else
+    echo "  Upstream: none"
+fi
+
+echo
+print_status "Remotes:"
+if git remote -v | grep -q .; then
+    git remote -v | sed 's/^/  /'
+else
+    echo "  none"
+fi
+
+echo
+print_status "Working tree:"
+git update-index -q --refresh || true
+STATUS_OUTPUT=$(git status --porcelain=v1 --untracked-files=normal)
+if [ -n "$STATUS_OUTPUT" ]; then
+    printf '%s\n' "$STATUS_OUTPUT" | sed 's/^/  /'
+else
+    echo "  clean"
+fi
+
+echo
+print_status "Stashes:"
+STASH_OUTPUT=$(git stash list --date=local)
+if [ -n "$STASH_OUTPUT" ]; then
+    printf '%s\n' "$STASH_OUTPUT" | sed 's/^/  /'
+else
+    echo "  Stashes: none"
+fi
+
+echo
+print_status "Git settings:"
+FILEMODE=$(config_value core.filemode)
+AUTOCRLF=$(config_value core.autocrlf)
+EOL=$(config_value core.eol)
+IGNORECASE=$(config_value core.ignorecase)
+echo "  core.filemode: $FILEMODE$(config_origin core.filemode)"
+echo "  core.autocrlf: $AUTOCRLF$(config_origin core.autocrlf)"
+echo "  core.eol: $EOL$(config_origin core.eol)"
+echo "  core.ignorecase: $IGNORECASE$(config_origin core.ignorecase)"
+
+case "$REPO_ROOT" in
+    /mnt/*)
+        echo
+        print_warning "This repository is on a Windows-mounted WSL path."
+        echo "  File mode, line ending, and filesystem notification behavior can differ from Linux-native paths."
+        ;;
+esac
+
+echo
+print_status "Suggested checks:"
+echo "  - If a GUI and WSL disagree, compare this output with: git status --short"
+echo "  - If only file permissions changed, consider: git config core.filemode false"
+echo "  - If line endings changed, inspect: git diff --check"

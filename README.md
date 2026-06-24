@@ -1,5 +1,4 @@
 # Bash Git Simplified
-s
 A collection of linux shell scripts that simplify common git operations. Each script performs a commonly needed git function that typically requires multiple commands or complex options. Almost entirely coded by Github Copilot Agents and OpenAI's gpt-5-high, and scripts may take unsafe actions, use with great caution.
 
 ## Installation
@@ -76,9 +75,10 @@ Pull and auto-merge the latest code from origin, with automatic stashing of unco
 **Usage:** `git-pull-latest [branch_name]`
 
 - If no branch specified, uses current branch
-- Automatically stashes uncommitted changes before pull
-- Restores stashed changes after successful pull
-- Handles merge conflicts gracefully
+- Verifies `origin/<branch>` exists before stashing local work
+- Automatically stashes tracked and untracked changes before pull
+- Restores only the auto-stash it created, and keeps it with recovery commands if restore conflicts
+- Prints next actions when the remote branch does not exist
 
 **Example:**
 ```bash
@@ -92,7 +92,8 @@ Reset current branch to match another branch (useful for discarding local change
 **Usage:** `git-reset-to-branch [target_branch]`
 
 - If no branch specified, resets to main (or master if main doesn't exist)
-- Warns before destroying uncommitted changes
+- Warns before destroying uncommitted or untracked changes
+- Suggests `git-backup-work` before destructive reset
 - Cleans untracked files automatically
 - Fetches latest changes before reset
 
@@ -142,6 +143,7 @@ Safely commit all changes and push to origin with conflict resolution.
 - Prompts for commit message if not provided
 - Shows changes before committing
 - Pulls latest changes before pushing (with rebase)
+- Creates missing origin branches with `git push -u`
 - Handles push conflicts automatically
 
 **Example:**
@@ -205,7 +207,9 @@ Sync with upstream repository (useful for forks).
 
 - Default upstream remote: `upstream`
 - Default branch: `main`
-- Automatically stashes uncommitted changes
+- Verifies the upstream branch exists before stashing local work
+- Automatically stashes tracked and untracked changes
+- Restores only the auto-stash it created, and keeps it with recovery commands if restore conflicts
 - Pushes updated branch to origin
 - Returns to original branch
 
@@ -216,6 +220,21 @@ git-sync-upstream origin dev         # Sync with origin/dev
 git-sync-upstream upstream master    # Sync with upstream/master
 ```
 
+### git-doctor
+Show repository state and Git settings that commonly explain confusing tool output.
+
+**Usage:** `git-doctor`
+
+- Shows current branch, upstream, commit, remotes, divergence, working tree changes, and stashes
+- Shows WSL/Desktop-sensitive settings including `core.filemode`, `core.autocrlf`, `core.eol`, and `core.ignorecase`
+- Warns when the repository is on a Windows-mounted WSL path
+- Suggests follow-up checks for GUI/terminal status disagreements
+
+**Example:**
+```bash
+git-doctor
+```
+
 ## Features
 
 - **Error Handling**: All scripts include comprehensive error checking
@@ -223,6 +242,8 @@ git-sync-upstream upstream master    # Sync with upstream/master
 - **Colored Output**: Clear status messages with color coding
 - **Interactive Prompts**: Confirmation prompts for dangerous operations
 - **Automatic Stashing**: Preserves work when needed
+- **Exact Stash Recovery**: Auto-stash restore never blindly pops an older stash
+- **Diagnostics**: `git-doctor` explains branch, stash, dirty tree, and cross-platform settings
 - **Conflict Resolution**: Handles common git conflicts automatically
 
 ## Requirements

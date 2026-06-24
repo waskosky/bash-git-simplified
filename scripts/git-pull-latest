@@ -25,6 +25,59 @@ print_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+show_missing_branch_next_actions() {
+    local branch="$1"
+    local default_branch
+    default_branch=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')
+
+    echo
+    print_status "Next actions:"
+    if git show-ref --verify --quiet "refs/heads/$branch"; then
+        echo "  - Publish this local branch: git push -u origin $branch"
+    fi
+    if [ -n "$default_branch" ]; then
+        echo "  - Pull the default branch instead: git-pull-latest $default_branch"
+    fi
+    echo "  - See remote branches: git branch -r"
+}
+
+working_tree_status() {
+    git update-index -q --refresh || true
+    git status --porcelain=v1 --untracked-files=normal
+}
+
+stash_ref_for_hash() {
+    local stash_hash="$1"
+
+    git stash list --format='%gd %H' | awk -v hash="$stash_hash" '$2 == hash { print $1; exit }'
+}
+
+drop_stash_by_hash() {
+    local stash_hash="$1"
+    local stash_ref
+    stash_ref=$(stash_ref_for_hash "$stash_hash")
+
+    if [ -z "$stash_ref" ]; then
+        return 1
+    fi
+
+    git stash drop "$stash_ref" >/dev/null
+}
+
+print_stash_recovery() {
+    local stash_hash="$1"
+    local stash_ref
+    stash_ref=$(stash_ref_for_hash "$stash_hash")
+
+    print_warning "Your auto-stash was kept: ${stash_ref:-$stash_hash}"
+    print_status "Next actions:"
+    echo "  - Inspect it: git stash show --stat ${stash_ref:-$stash_hash}"
+    echo "  - Retry restore: git stash apply ${stash_ref:-$stash_hash}"
+    if [ -n "$stash_ref" ]; then
+        echo "  - Drop after verifying your files: git stash drop $stash_ref"
+    fi
+}
+
 # Check if we're in a git repository
 if ! git rev-parse --git-dir > /dev/null 2>&1; then
     print_error "Not in a git repository"
@@ -41,23 +94,36 @@ fi
 
 print_status "Pulling latest changes from origin/$BRANCH"
 
-# Check if there are uncommitted changes
-if ! git diff-index --quiet HEAD --; then
-    print_warning "You have uncommitted changes. Stashing them..."
-    git stash push -m "Auto-stash before git-pull-latest at $(date)"
-    STASHED=true
-else
-    STASHED=false
-fi
-
-# Fetch the latest changes
+# Fetch the latest changes before making local state changes
 print_status "Fetching from origin..."
 git fetch origin
 
-# Check if the remote branch exists
+# Check if the remote branch exists before stashing local work
 if ! git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null 2>&1; then
     print_error "Branch '$BRANCH' does not exist on origin"
+    show_missing_branch_next_actions "$BRANCH"
     exit 1
+fi
+
+# Check if there are uncommitted changes
+AUTO_STASH_HASH=""
+STATUS_OUTPUT=$(working_tree_status)
+if [ -n "$STATUS_OUTPUT" ]; then
+    print_warning "You have local changes. Stashing them before pull..."
+    echo "$STATUS_OUTPUT"
+
+    STASH_BEFORE=$(git rev-parse -q --verify refs/stash 2>/dev/null || true)
+    if ! git stash push --include-untracked -m "Auto-stash before git-pull-latest at $(date)"; then
+        print_error "Failed to stash local changes"
+        exit 1
+    fi
+    STASH_AFTER=$(git rev-parse -q --verify refs/stash 2>/dev/null || true)
+
+    if [ -n "$STASH_AFTER" ] && [ "$STASH_AFTER" != "$STASH_BEFORE" ]; then
+        AUTO_STASH_HASH="$STASH_AFTER"
+    else
+        print_warning "Git reported local changes but did not create a new stash. Continuing without auto-restore."
+    fi
 fi
 
 # Pull and merge
@@ -70,12 +136,18 @@ else
 fi
 
 # Restore stashed changes if any
-if [ "$STASHED" = true ]; then
+if [ -n "$AUTO_STASH_HASH" ]; then
     print_status "Restoring your stashed changes..."
-    if git stash pop; then
+    if git stash apply "$AUTO_STASH_HASH"; then
+        if ! drop_stash_by_hash "$AUTO_STASH_HASH"; then
+            print_warning "Stashed changes were restored, but the auto-stash could not be dropped automatically"
+            print_stash_recovery "$AUTO_STASH_HASH"
+            exit 0
+        fi
         print_status "Stashed changes restored successfully"
     else
-        print_warning "Could not automatically restore stashed changes. Run 'git stash pop' manually"
+        print_warning "Could not automatically restore stashed changes."
+        print_stash_recovery "$AUTO_STASH_HASH"
     fi
 fi
 
