@@ -1,8 +1,8 @@
 #!/bin/bash
 
-# git-pull-latest: Pull and auto-merge the latest code from origin
-# Usage: git-pull-latest [branch_name]
-# If no branch specified, uses current branch
+# git-pull-latest: Pull an origin branch into the current branch
+# Usage: git-pull-latest [source_branch]
+# The source defaults to the current branch name.
 
 set -e  # Exit on any error
 
@@ -25,20 +25,26 @@ print_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
-show_missing_branch_next_actions() {
-    local branch="$1"
+show_default_branch_update() {
+    local missing_branch="$1"
+    local default_ref
     local default_branch
-    default_branch=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')
+    local default_worktree
+    default_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    default_branch=${default_ref#refs/remotes/origin/}
 
-    echo
-    print_status "Next actions:"
-    if git show-ref --verify --quiet "refs/heads/$branch"; then
-        echo "  - Publish this local branch: git push -u origin $branch"
+    if [ -z "$default_branch" ] || [ "$default_branch" = "$missing_branch" ]; then
+        return
     fi
-    if [ -n "$default_branch" ]; then
-        echo "  - Pull the default branch instead: git-pull-latest $default_branch"
+
+    default_worktree=$(git for-each-ref --format='%(worktreepath)' "refs/heads/$default_branch")
+    if [ -n "$default_worktree" ]; then
+        print_status "Update '$default_branch' in its worktree."
+        printf '  (cd %q && git-pull-latest)\n' "$default_worktree"
+    else
+        print_status "Switch to '$default_branch' before pulling it."
+        printf '  git switch %q && git-pull-latest\n' "$default_branch"
     fi
-    echo "  - See remote branches: git branch -r"
 }
 
 working_tree_status() {
@@ -84,24 +90,28 @@ if ! git rev-parse --git-dir > /dev/null 2>&1; then
     exit 1
 fi
 
-# Get the branch to pull (default to current branch)
-BRANCH=${1:-$(git branch --show-current)}
+# Select the remote source branch and identify the local destination.
+CURRENT_BRANCH=$(git branch --show-current)
+BRANCH=${1:-$CURRENT_BRANCH}
 
 if [ -z "$BRANCH" ]; then
     print_error "Could not determine branch name"
     exit 1
 fi
 
-print_status "Pulling latest changes from origin/$BRANCH"
-
 # Fetch the latest changes before making local state changes
 print_status "Fetching from origin..."
 git fetch origin
 
 # Check if the remote branch exists before stashing local work
-if ! git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null 2>&1; then
+if ! REMOTE_BRANCH=$(git ls-remote --heads origin "refs/heads/$BRANCH"); then
+    print_error "Could not check for branch '$BRANCH' on origin"
+    exit 1
+fi
+if [ -z "$REMOTE_BRANCH" ]; then
     print_error "Branch '$BRANCH' does not exist on origin"
-    show_missing_branch_next_actions "$BRANCH"
+    show_default_branch_update "$BRANCH"
+    print_status "Use 'git branch -r' to see fetched remote branches."
     exit 1
 fi
 
@@ -127,7 +137,7 @@ if [ -n "$STATUS_OUTPUT" ]; then
 fi
 
 # Pull and merge
-print_status "Merging origin/$BRANCH into $BRANCH..."
+print_status "Merging origin/$BRANCH into ${CURRENT_BRANCH:-detached HEAD}..."
 if git pull origin "$BRANCH"; then
     print_status "Successfully pulled and merged latest changes"
 else

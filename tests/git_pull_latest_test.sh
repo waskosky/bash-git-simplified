@@ -30,6 +30,7 @@ setup_origin_repo() {
   local tmp_dir="$1"
 
   "$REAL_GIT" init --bare "$tmp_dir/origin.git" >/dev/null
+  "$REAL_GIT" -C "$tmp_dir/origin.git" symbolic-ref HEAD refs/heads/main
   "$REAL_GIT" clone "$tmp_dir/origin.git" "$tmp_dir/work" >/dev/null 2>&1
 
   (
@@ -39,8 +40,8 @@ setup_origin_repo() {
     printf 'one\n' > file.txt
     "$REAL_GIT" add file.txt
     "$REAL_GIT" commit -m initial >/dev/null
-    "$REAL_GIT" branch -M main
     "$REAL_GIT" push -u origin main >/dev/null 2>&1
+    "$REAL_GIT" remote set-head origin main
   )
 }
 
@@ -56,20 +57,30 @@ test_missing_remote_branch_does_not_stash_or_hide_work() {
     "$REAL_GIT" checkout -b local-only >/dev/null 2>&1
     printf 'two\n' >> file.txt
 
-    set +e
-    "$SCRIPT" local-only >"$tmp_dir/pull.out" 2>&1
-    status=$?
-    set -e
+    if "$SCRIPT" >"$tmp_dir/pull.out" 2>&1; then
+      fail "pulling a missing remote branch should fail"
+    fi
+    assert_contains "git switch main && git-pull-latest" "$tmp_dir/pull.out"
 
-    [[ "$status" -ne 0 ]] || fail "pulling a missing remote branch should fail"
+    local main_worktree="$tmp_dir/main checkout"
+    "$REAL_GIT" worktree add "$main_worktree" main >/dev/null 2>&1
+    if "$SCRIPT" >"$tmp_dir/pull.out" 2>&1; then
+      fail "pulling a missing remote branch should fail with a linked worktree"
+    fi
+
+    [[ "$("$REAL_GIT" branch --show-current)" == "local-only" ]] \
+      || fail "the pull should keep the checked-out branch"
     [[ "$("$REAL_GIT" status --porcelain)" == " M file.txt" ]] \
       || fail "missing remote branch should leave local work in the working tree"
     [[ -z "$("$REAL_GIT" stash list)" ]] \
       || fail "missing remote branch should not create an auto-stash"
 
     assert_contains "Branch 'local-only' does not exist on origin" "$tmp_dir/pull.out"
-    assert_contains "Next actions:" "$tmp_dir/pull.out"
-    assert_contains "git push -u origin local-only" "$tmp_dir/pull.out"
+    local worktree_command
+    printf -v worktree_command '(cd %q && git-pull-latest)' "$main_worktree"
+    assert_contains "$worktree_command" "$tmp_dir/pull.out"
+    assert_not_contains "git switch main" "$tmp_dir/pull.out"
+    assert_not_contains "git-pull-latest main" "$tmp_dir/pull.out"
   )
 }
 

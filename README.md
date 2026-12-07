@@ -70,20 +70,20 @@ To remove the scripts:
 ## Scripts
 
 ### git-pull-latest
-Pull and auto-merge the latest code from origin, with automatic stashing of uncommitted changes.
+Pull a branch from `origin` into the branch checked out in the current worktree.
 
-**Usage:** `git-pull-latest [branch_name]`
+**Usage:** `git-pull-latest [source_branch]`
 
-- If no branch specified, uses current branch
+- Defaults to the current branch name as the remote source
 - Verifies `origin/<branch>` exists before stashing local work
 - Automatically stashes tracked and untracked changes before pull
 - Restores only the auto-stash it created, and keeps it with recovery commands if restore conflicts
-- Prints next actions when the remote branch does not exist
+- If the remote branch is missing, shows how to update the default branch in its own worktree
 
 **Example:**
 ```bash
-git-pull-latest          # Pull latest changes for current branch
-git-pull-latest main     # Pull latest changes for main branch
+git-pull-latest          # Pull the matching branch from origin
+git-pull-latest main     # Merge origin/main into the checked-out branch
 ```
 
 ### git-reset-to-branch
